@@ -152,7 +152,7 @@ ul.notes{margin:0;padding-left:18px;font-size:13px;color:var(--mut)}
 'use strict';
 var Q = new URLSearchParams(location.search);
 var DEMO = Q.has('demo');
-var S = { view: 'loading', mode: 'new', sel: { main: null, patch: 0, extend: 0, removal: 'none' }, days: {}, bookings: [], busy: false };
+var S = { view: 'loading', mode: 'new', sel: { main: null, noMain: false, patch: 0, extend: 0, removal: 'none' }, days: {}, bookings: [], busy: false };
 var $ = function (id) { return document.getElementById(id); };
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 var num = function (n) { return Number(n).toLocaleString('en-US'); };
@@ -299,12 +299,21 @@ function drawSlots() {
       '<p class="hint">送出後為「待確認」，美甲師確認後會在 LINE 通知您。</p></div>' : '') +
     '<p class="hint">' + esc(dlabel(S.date)) + '｜每場約 2 小時</p>';
 }
+var REMOVAL_ONLY = ['remove_basic'];
+function removalOnlyName() {
+  var n = '純卸甲＋基礎保養';
+  (S.cfg && S.cfg.catalog ? S.cfg.catalog.removal : []).forEach(function (r) { if (r.id === REMOVAL_ONLY[0]) n = r.name; });
+  return n;
+}
 function drawSvc() {
   $('svc').innerHTML = S.cfg.catalog.main.map(function (g) {
     return '<div class="grp">' + esc(g.group) + '</div>' + g.items.map(function (it) {
       return '<button class="opt' + (S.sel.main === it.id ? ' on' : '') + '" data-act="main" data-id="' + it.id + '"><span class="n">' + esc(it.name) + '</span><span class="p">' + price(it.min, it.max) + '</span></button>';
     }).join('');
-  }).join('');
+  }).join('') +
+    '<div class="grp">只卸甲，不做新的</div>' +
+    '<button class="opt' + (S.sel.noMain ? ' on' : '') + '" data-act="mainNone"><span class="n">' + esc(removalOnlyName()) + '</span><span class="p">單獨預約</span></button>' +
+    '<p class="hint">只想卸掉舊的、不做新造型時選這個；選了之後就不用再選上面的項目。</p>';
 }
 function drawAdd() {
   var c = S.cfg.catalog, total = c.perFinger.reduce(function (s, p) { return s + S.sel[p.id]; }, 0);
@@ -321,11 +330,15 @@ function drawAdd() {
   $('add').innerHTML = h;
 }
 function total() {
-  var c = S.cfg.catalog, m = null;
+  var c = S.cfg.catalog, m = null, rem = null;
   c.main.forEach(function (g) { g.items.forEach(function (it) { if (it.id === S.sel.main) m = it; }); });
-  if (!m) return null;
+  c.removal.forEach(function (r) { if (r.id === S.sel.removal) rem = r; });
+  if (!m) {
+    if (!S.sel.noMain || !rem || REMOVAL_ONLY.indexOf(rem.id) < 0) return null;
+    return { min: rem.price, max: rem.price };
+  }
   var extra = c.perFinger.reduce(function (s, p) { return s + S.sel[p.id] * p.price; }, 0);
-  c.removal.forEach(function (r) { if (r.id === S.sel.removal) extra += r.price; });
+  if (rem) extra += rem.price;
   return { min: m.min + extra, max: m.max + extra };
 }
 function drawBar() {
@@ -343,7 +356,8 @@ function submit() {
   var need = function (msg, el) { toast(msg); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   if (!S.date || !S.slotId) return need('請選擇日期與時段', $('cal'));
   if (S.mode === 'reschedule') return run('reschedule', { id: S.res.id, date: S.date, slotId: S.slotId }, 'reschedule');
-  if (!S.sel.main) return need('請選擇服務項目', $('secSvc'));
+  if (!S.sel.main && !S.sel.noMain) return need('請選擇服務項目', $('secSvc'));
+  if (S.sel.noMain && REMOVAL_ONLY.indexOf(S.sel.removal) < 0) return need('只卸甲時請選「' + removalOnlyName() + '」', $('add'));
   var name = $('fName').value.trim(), phone = $('fPhone').value.replace(/[^\d]/g, '');
   if (!name) return need('請輸入姓名', $('fName'));
   if (phone && !/^(09\d{8}|0[2-8]\d{7,8})$/.test(phone)) return need('手機號碼格式不正確（可不填）', $('fPhone'));
@@ -360,7 +374,7 @@ function run(action, data, kind) {
   api(action, data).then(function (r) {
     S.busy = false; S.last = { booking: r.booking, kind: kind };
     if (r.bookings) S.bookings = r.bookings;
-    S.mode = 'new'; S.date = S.slotId = null; S.customTime = ''; S.customEnd = ''; S.sel = { main: null, patch: 0, extend: 0, removal: 'none' };
+    S.mode = 'new'; S.date = S.slotId = null; S.customTime = ''; S.customEnd = ''; S.sel = { main: null, noMain: false, patch: 0, extend: 0, removal: 'none' };
     try { go('done'); } catch (e) {}
     var after; try { after = kind === 'admin' ? Promise.resolve() : notifyChat(r.booking, kind); } catch (e) { after = Promise.resolve(); }
     var t0 = Date.now(), auto = kind !== 'admin' && !DEMO && liff.isInClient();
@@ -430,14 +444,34 @@ function renderAdmin() {
     '<button class="btn block" data-act="adminBook">手動新增預約</button><button class="btn ghost block" data-act="tab" data-v="lock">公休／鎖時段</button>' +
     '<p class="hint">在聊天室輸入「今日預約」「本週看板」「卸甲回訪名單」「營收報表」可查看資料；輸入「取消 訂單編號」可代客取消。</p></section>';
 }
+function nextDay_(s) { var p = s.split('-'); var d = new Date(+p[0], p[1] - 1, +p[2] + 1); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
+
 function renderLock() {
+  if (!S.lockDates) S.lockDates = [];
   $('app').innerHTML = '<section class="sec"><h2>新增公休／鎖時段</h2>' +
-    '<label class="f">日期<input type="date" id="lDate" min="' + S.cfg.today + '"></label>' +
-    '<label class="f">範圍<select id="lSlot"><option value="ALL">整天公休</option>' + S.cfg.slots.map(function (s) { return '<option value="' + s.id + '">只鎖 ' + s.label + '</option>'; }).join('') + '</select></label>' +
+    '<label class="f">起始日期<input type="date" id="lDate" min="' + S.cfg.today + '"></label>' +
+    '<label class="f">結束日期（留空＝只設定起始日那天）<input type="date" id="lDate2" min="' + S.cfg.today + '"></label>' +
+    '<button class="btn ghost block" data-act="addDates">加入這段日期</button>' +
+    '<div id="lPicked"></div>' +
+    '<div class="grp">要關閉的時段</div>' +
+    '<label class="f"><input type="checkbox" id="lAll" checked> 整天公休（勾選時會忽略下面的個別場次）</label>' +
+    S.cfg.slots.map(function (s) { return '<label class="f"><input type="checkbox" class="lS" value="' + s.id + '"> 只鎖 ' + s.label + '</label>'; }).join('') +
     '<label class="f">備註（選填，只有自己看得到）<input type="text" id="lNote" maxlength="50"></label>' +
-    '<button class="btn block" data-act="addLock">新增</button><p class="hint">也可以直接在 Google 日曆新增私人行程，時間重疊的場次會自動關閉。</p></section>' +
+    '<button class="btn block" data-act="addLock">送出</button>' +
+    '<p class="hint">可以分幾次加入不連續的日期，最後一起送出。已經有客人預約的日期會自動跳過並列給你看。也可以直接在 Google 日曆新增私人行程，時間重疊的場次會自動關閉。</p></section>' +
     '<section class="sec"><h2>已設定</h2><div id="lockList"><div class="spin"></div></div></section>';
+  drawPicked();
   api('locks', {}).then(function (r) { drawLocks(r.locks); }).catch(function (e) { $('lockList').textContent = e.message; });
+}
+function drawPicked() {
+  var el = $('lPicked');
+  if (!el) return;
+  var d = S.lockDates || [];
+  el.innerHTML = d.length
+    ? '<p class="hint" style="margin:6px 0">已選 ' + d.length + ' 天（點 ✕ 可移除）</p>' + d.map(function (x) {
+        return '<button class="btn ghost sm" data-act="rmDate" data-d="' + x + '" style="margin:0 6px 6px 0">' + esc(x.substr(5)) + ' ✕</button>';
+      }).join('')
+    : '<p class="hint" style="margin:6px 0">尚未加入日期。</p>';
 }
 function drawLocks(l) {
   var rows = l.holidays.map(function (h) { return [h.date, 'ALL', h.dateLabel + '　整天公休']; })
@@ -448,8 +482,15 @@ function drawLocks(l) {
   }).join('') : '<p class="hint" style="margin:0">目前沒有設定公休或鎖定的時段。</p>';
 }
 function lockCall(action, data) {
-  api(action, data).then(function (r) { drawLocks(r.locks); setDays(r.days); toast(action === 'addLock' ? '已新增' : '已解除'); })
-    .catch(function (e) { toast(e.message); });
+  api(action, data).then(function (r) {
+    drawLocks(r.locks); setDays(r.days);
+    if (action === 'addLocks') {
+      S.lockDates = []; drawPicked();
+      var sk = r.skipped || [];
+      toast('已設定 ' + (r.added || 0) + ' 項' + (sk.length ? '，' + sk.length + ' 天有預約已跳過' : ''));
+      if (sk.length) modal('<h3>以下日期已有預約，沒有設定</h3><p class="hint">' + sk.map(esc).join('<br>') + '</p><p class="hint">要關閉這些時段，請先幫客人改期或取消。</p><button class="btn block" data-act="closeModal">知道了</button>');
+    } else toast(action === 'addLock' ? '已新增' : '已解除');
+  }).catch(function (e) { toast(e.message); });
 }
 
 // ───────── 事件 ─────────
@@ -466,9 +507,10 @@ document.addEventListener('click', function (ev) {
   else if (a === 'mon') { var y = +S.month.substr(0, 4), m = +S.month.substr(5, 2) + +el.dataset.d; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } S.month = y + '-' + pad(m); drawCal(); }
   else if (a === 'date') { S.date = el.dataset.d; S.slotId = null; var av = S.days[S.date].slots.filter(function (s) { return s.available; }); if (av.length === 1) S.slotId = av[0].id; drawCal(); drawSlots(); drawBar(); }
   else if (a === 'slot') { S.slotId = id; drawSlots(); drawBar(); }
-  else if (a === 'main') { S.sel.main = id; drawSvc(); drawBar(); }
-  else if (a === 'fin') { S.sel[id] = Math.max(0, Math.min(10, S.sel[id] + +el.dataset.d)); drawAdd(); drawBar(); }
-  else if (a === 'rem') { S.sel.removal = id; drawAdd(); drawBar(); }
+  else if (a === 'main') { S.sel.main = id; S.sel.noMain = false; drawSvc(); drawAdd(); drawBar(); }
+  else if (a === 'mainNone') { S.sel.noMain = true; S.sel.main = null; S.sel.patch = 0; S.sel.extend = 0; if (REMOVAL_ONLY.indexOf(S.sel.removal) < 0) S.sel.removal = REMOVAL_ONLY[0]; drawSvc(); drawAdd(); drawBar(); }
+  else if (a === 'fin') { if (S.sel.noMain) return toast('只卸甲時不能加購甲片或延甲'); S.sel[id] = Math.max(0, Math.min(10, S.sel[id] + +el.dataset.d)); drawAdd(); drawBar(); }
+  else if (a === 'rem') { if (S.sel.noMain && REMOVAL_ONLY.indexOf(id) < 0) return toast('只卸甲時請選「' + removalOnlyName() + '」'); S.sel.removal = id; drawAdd(); drawBar(); }
   else if (a === 'submit') submit();
   else if (a === 'res') startReschedule(byId(id));
   else if (a === 'cancelRes') { S.mode = 'new'; go('mine'); }
@@ -478,7 +520,24 @@ document.addEventListener('click', function (ev) {
   else if (a === 'close') liff.closeWindow();
   else if (a === 'adminBook') { S.mode = 'admin'; S.date = S.slotId = null; api('availability', { admin: true }).then(function (x) { setDays(x.days); go('book'); }).catch(function (e) { toast(e.message); }); }
   else if (a === 'exitAdmin') { S.mode = 'new'; api('availability', {}).then(function (x) { setDays(x.days); }).catch(function () {}); go('admin'); }
-  else if (a === 'addLock') { var d = $('lDate').value; if (!d) return toast('請選擇日期'); lockCall('addLock', { date: d, slotId: $('lSlot').value, note: $('lNote').value }); }
+  else if (a === 'addDates') {
+    var d1 = $('lDate').value, d2 = $('lDate2').value || d1;
+    if (!d1) return toast('請選擇起始日期');
+    if (d2 < d1) { var sw = d1; d1 = d2; d2 = sw; }
+    if (!S.lockDates) S.lockDates = [];
+    for (var dd = d1, g = 0; dd <= d2 && g < 200; g++, dd = nextDay_(dd)) if (S.lockDates.indexOf(dd) < 0) S.lockDates.push(dd);
+    S.lockDates.sort();
+    drawPicked(); toast('已加入，目前共 ' + S.lockDates.length + ' 天');
+  }
+  else if (a === 'rmDate') { S.lockDates = (S.lockDates || []).filter(function (x) { return x !== el.dataset.d; }); drawPicked(); }
+  else if (a === 'addLock') {
+    var ds = (S.lockDates || []).slice();
+    if (!ds.length && $('lDate').value) ds = [$('lDate').value];
+    if (!ds.length) return toast('請先選擇日期並按「加入這段日期」');
+    var sids = $('lAll').checked ? ['ALL'] : [].slice.call(document.querySelectorAll('.lS:checked')).map(function (x) { return x.value; });
+    if (!sids.length) return toast('請勾選整天公休，或至少一個場次');
+    lockCall('addLocks', { dates: ds, slotIds: sids, note: $('lNote').value });
+  }
   else if (a === 'rmLock') lockCall('removeLock', { date: el.dataset.d, slotId: id });
 });
 
