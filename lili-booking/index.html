@@ -54,6 +54,11 @@ main{padding:16px 0 132px}
 .d.open em::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--pri)}
 .d.sel{background:var(--pri);border-color:var(--pri);color:#fff}
 .d.sel em::before{background:#fff}
+#modal .box{max-height:92vh;overflow:auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0}
+.chips button{border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;background:#fff;min-height:36px}
+.chips button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.li .acts{display:flex;flex-direction:column;gap:6px;flex:none}
 .d .cnt{font-size:11px;font-weight:400}
 button.wd{width:100%;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--faint);min-height:32px}
 .d.closed[data-act]{border:1px solid transparent}
@@ -487,18 +492,82 @@ function renderMonth() {
   api('month', { ym: ym }).then(function (r) { if (S.view === 'month' && S.repYm === ym) drawMonth(r.month); }).catch(function (e) { if ($('rep')) $('rep').textContent = e.message; });
 }
 function drawMonth(m) {
-  var h = '<div class="kv"><span>預約</span><b>' + m.total + ' 筆</b></div><div class="kv"><span>已完成</span><b>' + m.done + ' 筆</b></div>' +
-    (m.pending ? '<div class="kv"><span>待確認</span><b>' + m.pending + ' 筆</b></div>' : '') + (m.cancelled ? '<div class="kv"><span>已取消（不列入）</span><b>' + m.cancelled + ' 筆</b></div>' : '') +
+  S.rep = m;
+  var F = [['all', '全部', m.items], ['pend', '待確認', m.items.filter(function (b) { return b.pending && !b.past; })], ['clash', '⚠ 時間重疊', m.items.filter(function (b) { return b.clash; })],
+    ['unlink', '未連結官方帳號', m.items.filter(function (b) { return !b.linked && !b.past; })], ['cancel', '已取消', m.cancelledItems || []]];
+  var cur = F.filter(function (f) { return f[0] === S.repF && f[2].length; })[0] || F[0];
+  S.repF = cur[0];
+  var h = '<div class="kv"><span>預約</span><b>' + m.total + ' 筆（已完成 ' + m.done + '）</b></div>' +
     '<div class="kv"><span>預估營收</span><b style="color:var(--pri-d)">' + esc(m.revenue) + '</b></div>', last = '';
-  if (!m.items.length) h += '<p class="hint" style="text-align:center;margin:20px 0">這個月沒有預約。</p>';
-  m.items.forEach(function (b) {
+  h += '<div class="chips">' + F.filter(function (f) { return f[0] === 'all' || f[2].length; }).map(function (f) {
+    return '<button data-act="repF" data-id="' + f[0] + '" class="' + (f === cur ? 'on' : '') + '">' + f[1] + ' ' + f[2].length + '</button>';
+  }).join('') + '</div>';
+  if (!cur[2].length) h += '<p class="hint" style="text-align:center;margin:20px 0">這個月沒有預約。</p>';
+  cur[2].slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).forEach(function (b) {
+    var off = b.status === '已取消', live = !b.past && !off;
     if (b.date !== last) { h += '<div class="grp" style="margin-top:18px">' + esc(b.dateLabel) + '</div>'; last = b.date; }
-    h += '<div class="li"' + (b.past ? ' style="opacity:.6"' : '') + '><span><b>' + esc(b.slot) + '　' + esc(b.name) + '</b>' + (b.pending ? '<span class="tag">待確認</span>' : '') +
+    h += '<div class="li"' + (live ? '' : ' style="opacity:.6"') + '><span><b>' + esc(b.slot) + '　' + esc(b.name) + '</b>' + (b.pending ? '<span class="tag">待確認</span>' : off ? '<span class="tag">已取消</span>' : '') +
       '<br>' + esc(b.main + (b.addons ? '＋' + b.addons : '')) + '｜' + esc(b.priceText) + (b.phone ? '<br>' + esc(b.phone) : '') + (b.note ? '<br>備註：' + esc(b.note) : '') +
-      (b.clash ? '<br><b style="color:#b3261e">⚠ 與同一天另一筆時間重疊</b>' : '') + (!b.linked && !b.past ? '<br>尚未連結官方帳號' : '') + '</span>' +
-      (!b.linked && !b.past ? '<button class="btn ghost sm" data-act="getShare" data-id="' + esc(b.id) + '">通知客人</button>' : '') + '</div>';
+      (b.clash ? '<br><b style="color:#b3261e">⚠ 與同一天另一筆時間重疊</b>' : '') + (!b.linked && live ? '<br>尚未連結官方帳號' : '') + '</span>' +
+      (live ? '<span class="acts"><button class="btn ghost sm" data-act="ordOpen" data-id="' + esc(b.id) + '">管理</button>' + (!b.linked && !b.pending ? '<button class="btn ghost sm" data-act="getShare" data-id="' + esc(b.id) + '">通知客人</button>' : '') + '</span>' : '') + '</div>';
   });
-  $('rep').innerHTML = h + '<p class="hint">金額為預約時的預估，實收以現場為準。</p>';
+  $('rep').innerHTML = h + '<p class="hint">金額為預約時的預估，實收以現場為準。按「管理」可以改時間或取消預約。</p>';
+}
+// ───────── 店長：整理單筆訂單 ─────────
+function ordHead() { var b = S.ord; return '<h3>' + esc(b.name + '　' + b.dateLabel + ' ' + b.slot) + '</h3><p>' + esc(b.id + '｜' + b.main) + (b.pending ? '（待確認）' : '') + '</p>'; }
+function ordTell() { return S.ord.linked ? '系統會自動用官方帳號通知客人（1 則訊息）。' : '這位客人沒有連結官方帳號，完成後會給你一段文字，請貼到私人 LINE 通知他。'; }
+function ordMenu() {
+  modal(ordHead() + (S.ord.pending ? '<button class="btn block" data-act="ordConfirm">確認這筆預約</button>' : '') +
+    '<button class="btn ' + (S.ord.pending ? 'ghost ' : '') + 'block" data-act="ordMove">改日期／時間</button><button class="btn ghost block" data-act="ordCancel">取消預約</button><button class="btn ghost block" data-act="closeModal">關閉</button>');
+}
+function ordCancelAsk() {
+  if (S.ordWhy == null) S.ordWhy = 'dup';
+  var why = function (k, t) { return '<button class="opt' + (S.ordWhy === k ? ' on' : '') + '" data-act="ordWhy" data-id="' + k + '"><span class="n">' + t + '</span></button>'; };
+  modal('<h3>確定要取消這筆預約嗎？</h3><p>' + esc(S.ord.name + '｜' + S.ord.dateLabel + ' ' + S.ord.slot + '｜' + S.ord.main) + '</p>' +
+    '<div class="grp">告訴客人的原因</div>' + why('dup', '時段重複，請客人重新預約') + why('', '其他原因（只說已取消，歡迎重新預約）') +
+    '<p style="margin-top:8px">取消後時段會馬上釋出，不能復原。' + ordTell() + '</p>' +
+    '<button class="btn block" data-act="ordCancelYes">確定取消</button><button class="btn ghost block" data-act="ordBack">返回</button>');
+}
+function ordMoveForm() {
+  var o = S.ord; S.mv = { date: o.date, slotId: null, st: {} };
+  modal(ordHead() + '<label class="f">新的日期<input type="date" id="mvDate" min="' + S.cfg.today + '" value="' + o.date + '"></label><div id="mvSlots" style="margin-top:12px"></div>' +
+    '<p style="margin-top:10px">' + (o.pending ? '改好後會直接成立。' : '') + ordTell() + '</p><button class="btn block" data-act="ordMoveYes">確認更改</button><button class="btn ghost block" data-act="ordBack">返回</button>');
+  mvLoad();
+}
+function mvLoad() {
+  var d = S.mv.date; S.mv.slotId = null; S.mv.info = null; mvDraw();
+  if (!d) return;
+  api('ownerMonth', { ym: d.substr(0, 7) }).then(function (r) { if (S.mv.date !== d) return; S.mv.info = r.month.days.filter(function (x) { return x.date === d; })[0]; mvDraw(); }).catch(function (e) { toast(e.message); });
+}
+function mvDraw() {
+  var el = $('mvSlots'), i = S.mv.info; if (!el) return;
+  if (!i) { el.innerHTML = '<div class="spin"></div>'; return; }
+  var others = i.bookings.filter(function (b) { return !(S.ord.date === i.date && b.slot === S.ord.slot && b.name === S.ord.name); });
+  var hit = function (l) { var t = l.split('-'); return others.some(function (b) { var u = b.slot.split('-'); return !b.pending && u[0] < t[1] && (u[1] || '99') > t[0]; }); };
+  el.innerHTML = (i.status === 'closed' ? '<p>這天是公休，要先到「營業日與公休設定」開放。</p>' : '') +
+    '<div class="slots" style="margin-top:0">' + i.slots.map(function (s) {
+      var t = s.label.split('-'), bad = i.status !== 'open' || s.state === 'locked' || s.state === 'cal' || hit(s.label), now = S.ord.date === i.date && S.ord.slot === s.label;
+      return '<button class="slot' + (S.mv.slotId === s.id ? ' on' : '') + '" data-act="mvSlot" data-id="' + s.id + '"' + (bad || now ? ' disabled' : '') + '><b>' + t[0] + '</b><span>' + (now ? '目前時段' : bad ? '不能選' : '至 ' + t[1]) + '</span></button>';
+    }).join('') + (i.status === 'open' ? '<button class="slot other' + (S.mv.slotId === 'CUSTOM' ? ' on' : '') + '" data-act="mvSlot" data-id="CUSTOM"><b>✎ 自訂時間</b></button>' : '') + '</div>' +
+    (S.mv.slotId === 'CUSTOM' ? '<div class="custom"><div class="trow"><label class="f" style="margin:0">開始<input type="time" id="mvS" step="1800"></label><span>～</span><label class="f" style="margin:0">結束<input type="time" id="mvE" step="1800"></label></div></div>' : '') +
+    (others.length ? '<p style="margin-top:8px">當天已有：' + others.map(function (b) { return esc(b.slot + ' ' + b.name) + (b.pending ? '（待確認）' : ''); }).join('、') + '</p>' : '');
+}
+function ordAct(data) {
+  if (S.ordBusy) return;
+  S.ordBusy = true;
+  [].forEach.call($('modalBox').querySelectorAll('button'), function (x) { x.disabled = true; }); toast('處理中…');
+  var linked = S.ord.linked;
+  api('ownerAct', Object.assign({ id: S.ord.id, ym: S.repYm }, data)).then(function (r) {
+    S.ordBusy = false; setDays(r.days); if (S.view === 'month' && r.month.ym === S.repYm) drawMonth(r.month);
+    var t = data.act === 'cancel' ? '已取消預約' : data.act === 'move' ? '已更改時間' : '已確認預約', b = r.booking;
+    var ok = r.notified === 'sent' || r.notified === 'confirmed';
+    modal('<h3>' + t + '</h3><p>' + esc(b.name + '｜' + b.dateLabel + ' ' + b.slot) + '</p><p>' + (r.notified === 'sent' ? '已用官方帳號通知客人。' : ok ? '預約卡片會傳到客人的 LINE。' :
+      '<b style="color:#b3261e">' + (linked ? '官方帳號傳送失敗，' : '客人還不知道，') + '請把下面的訊息傳給他。</b>') + '</p>' + (ok ? '' : shareBox(r.text)) +
+      '<button class="btn ' + (ok ? '' : 'ghost ') + 'block" data-act="closeModal">' + (ok ? '知道了' : '關閉') + '</button>');
+  }).catch(function (e) {
+    S.ordBusy = false; [].forEach.call($('modalBox').querySelectorAll('button'), function (x) { x.disabled = false; });
+    if (S.mv && $('mvSlots') && $('mvSlots').innerHTML && S.mv.slotId !== 'CUSTOM') mvDraw(); toast(e.message);
+  });
 }
 function loadOwnerMonth() {
   var ym = S.ow.ym;
@@ -612,6 +681,7 @@ function lockCall(action, data) {
 }
 
 // ───────── 事件 ─────────
+document.addEventListener('change', function (ev) { if (ev.target.id === 'mvDate') { S.mv.date = ev.target.value; mvLoad(); } });
 document.addEventListener('input', function (ev) { if (ev.target.id === 'fTime') { S.customTime = ev.target.value; drawBar(); } if (ev.target.id === 'fTimeEnd') { S.customEnd = ev.target.value; drawBar(); } });
 document.addEventListener('click', function (ev) {
   var el = ev.target.closest('[data-act]');
@@ -657,6 +727,21 @@ document.addEventListener('click', function (ev) {
     lockCall('addLocks', { dates: ds, slotIds: sids, note: $('lNote').value });
   }
   else if (a === 'repMon') { var ry = +S.repYm.substr(0, 4), rm = +S.repYm.substr(5) + +el.dataset.d; if (rm < 1) { rm = 12; ry--; } if (rm > 12) { rm = 1; ry++; } S.repYm = ry + '-' + pad(rm); renderMonth(); }
+  else if (a === 'repF') { S.repF = id; drawMonth(S.rep); }
+  else if (a === 'ordOpen') { S.ord = S.rep.items.filter(function (b) { return b.id === id; })[0]; if (S.ord) ordMenu(); }
+  else if (a === 'ordBack') ordMenu();
+  else if (a === 'ordConfirm') ordAct({ act: 'confirm' });
+  else if (a === 'ordCancel') { S.ordWhy = null; ordCancelAsk(); }
+  else if (a === 'ordWhy') { S.ordWhy = id; ordCancelAsk(); }
+  else if (a === 'ordCancelYes') ordAct({ act: 'cancel', reason: S.ordWhy });
+  else if (a === 'ordMove') ordMoveForm();
+  else if (a === 'mvSlot') { S.mv.slotId = id; mvDraw(); }
+  else if (a === 'ordMoveYes') {
+    if (!S.mv.slotId) return toast('請選擇新的時段');
+    var ms = '', me = '';
+    if (S.mv.slotId === 'CUSTOM') { ms = $('mvS').value; me = $('mvE').value; if (!ms || !me) return toast('請填開始和結束時間'); if (me <= ms) return toast('結束時間要晚於開始時間'); }
+    ordAct({ act: 'move', date: S.mv.date, slotId: S.mv.slotId, customTime: ms, customEnd: me });
+  }
   else if (a === 'getShare') api('share', { id: id }).then(function (r) { modal(shareBox(r.share) + '<button class="btn ghost block" data-act="closeModal">關閉</button>'); }).catch(function (e) { toast(e.message); });
   else if (a === 'copyShare') copyShare();
   else if (a === 'lineShare') { var su = 'https://line.me/R/share?text=' + encodeURIComponent(S.share); if (!DEMO && window.liff && liff.openWindow) liff.openWindow({ url: su, external: false }); else location.href = su; }
