@@ -253,13 +253,13 @@ function checkFriend() {
 
 // ───────── 畫面切換 ─────────
 function go(view) {
+  if (view === 'book' && S.user && S.user.isOwner && S.mode === 'new') S.mode = 'admin'; // 店長一律是代客預約
   S.view = view;
   $('toast').classList.remove('on');
   window.scrollTo(0, 0);
   var tabs = [['book', '預約'], ['mine', '我的預約']];
   if (S.user && S.user.isOwner) tabs.push(['admin', '店長']);
   var cur = view === 'lock' || view === 'month' ? 'admin' : (view === 'done' || view === 'claimed' ? 'book' : view);
-  if (S.mode === 'admin' && view === 'book') cur = 'admin';
   document.querySelector('.brand small').hidden = tabs.length > 2;
   $('tabs').innerHTML = tabs.map(function (t) { return '<button data-act="tab" data-v="' + t[0] + '" class="' + (t[0] === cur ? 'on' : '') + '">' + t[1] + '</button>'; }).join('');
   $('bar').hidden = view !== 'book';
@@ -270,7 +270,7 @@ function go(view) {
 function renderBook() {
   var res = S.mode === 'reschedule', adm = S.mode === 'admin', h = '';
   if (res) h += '<div class="banner">正在改期：<b>' + esc(S.res.dateLabel + ' ' + S.res.slot) + '</b>｜' + esc(S.res.main) + '<br>請選擇新的日期與時段。<button data-act="cancelRes">放棄改期</button></div>';
-  if (adm) h += '<div class="banner">店長手動新增預約（不受 12 小時限制，不會傳訊息給客人）。<button data-act="exitAdmin">返回</button></div>';
+  if (adm) h += '<div class="banner">店長代客預約：送出後直接成立，重疊的時段會關閉。完成後再把訊息傳給客人。<button data-act="exitAdmin">返回</button></div>';
   if (!res && !adm) h += '<div class="hero"><div class="crest">L</div><div class="eye">PRIVATE NAIL ATELIER</div><h1>預約專屬美甲時光</h1><div class="dv"><i></i><b></b><i></i></div><p>全項目皆含基礎指緣護理・每場約 2.5 小時</p></div>';
   h += '<section class="sec"><h2><i>1</i>選擇日期與時段</h2><div id="cal"></div><div id="slots"></div></section>';
   if (!res) {
