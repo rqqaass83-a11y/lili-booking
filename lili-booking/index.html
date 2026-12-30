@@ -258,7 +258,7 @@ function renderBook() {
   var res = S.mode === 'reschedule', adm = S.mode === 'admin', h = '';
   if (res) h += '<div class="banner">正在改期：<b>' + esc(S.res.dateLabel + ' ' + S.res.slot) + '</b>｜' + esc(S.res.main) + '<br>請選擇新的日期與時段。<button data-act="cancelRes">放棄改期</button></div>';
   if (adm) h += '<div class="banner">店長手動新增預約（不受 12 小時限制，不會傳訊息給客人）。<button data-act="exitAdmin">返回</button></div>';
-  if (!res && !adm) h += '<div class="hero"><div class="crest">L</div><div class="eye">PRIVATE NAIL ATELIER</div><h1>預約專屬美甲時光</h1><div class="dv"><i></i><b></b><i></i></div><p>全項目皆含基礎指緣護理・每場約 2 小時</p></div>';
+  if (!res && !adm) h += '<div class="hero"><div class="crest">L</div><div class="eye">PRIVATE NAIL ATELIER</div><h1>預約專屬美甲時光</h1><div class="dv"><i></i><b></b><i></i></div><p>全項目皆含基礎指緣護理・每場約 2.5 小時</p></div>';
   h += '<section class="sec"><h2><i>1</i>選擇日期與時段</h2><div id="cal"></div><div id="slots"></div></section>';
   if (!res) {
     h += '<section class="sec" id="secSvc"><h2><i>2</i>選擇服務</h2><div id="svc"></div><p class="hint">全項目皆含基礎指緣護理。</p></section>';
@@ -314,7 +314,7 @@ function drawSlots() {
       '<label class="f" style="margin:0">開始<input type="time" id="fTime" step="1800" min="' + esc(S.cfg.custom.earliest) + '" max="' + esc(S.cfg.custom.latest) + '" value="' + esc(S.customTime || '') + '"></label><span>～</span>' +
       '<label class="f" style="margin:0">結束<input type="time" id="fTimeEnd" step="1800" min="' + esc(S.cfg.custom.earliest) + '" max="' + esc(S.cfg.custom.latest) + '" value="' + esc(S.customEnd || '') + '"></label></div>' +
       '<p class="hint">' + (S.mode === 'admin' ? '送出後直接成立，這段時間客人就不能再預約。' : '送出後為「待確認」，美甲師確認後會在 LINE 通知您。') + '</p></div>' : '') +
-    '<p class="hint">' + esc(dlabel(S.date)) + '｜每場約 2 小時</p>';
+    '<p class="hint">' + esc(dlabel(S.date)) + '｜每場約 2.5 小時</p>';
 }
 var REMOVAL_ONLY = ['remove_basic'];
 function removalOnlyName() {
