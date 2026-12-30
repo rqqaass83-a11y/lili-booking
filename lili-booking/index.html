@@ -165,7 +165,7 @@ ul.notes{margin:0;padding-left:18px;font-size:13px;color:var(--mut)}
 'use strict';
 var Q = new URLSearchParams(location.search);
 var DEMO = Q.has('demo');
-var S = { view: 'loading', mode: 'new', sel: { main: null, noMain: false, patch: 0, extend: 0, removal: 'none' }, days: {}, bookings: [], busy: false };
+var S = { view: 'loading', mode: 'new', sel: { part: null, main: null, noMain: false, patch: 0, extend: 0, removal: 'none' }, days: {}, bookings: [], busy: false };
 var $ = function (id) { return document.getElementById(id); };
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 var num = function (n) { return Number(n).toLocaleString('en-US'); };
@@ -277,8 +277,8 @@ function renderBook() {
     h += '<section class="sec" id="secSvc"><h2><i>2</i>選擇服務</h2><div id="svc"></div><p class="hint">全項目皆含基礎指緣護理。</p></section>';
     h += '<section class="sec"><h2><i>3</i>加購與卸甲</h2><div id="add"></div></section>';
     h += '<section class="sec" id="secInfo"><h2><i>4</i>' + (adm ? '顧客資料' : '聯絡資料') + '</h2>' +
-      '<label class="f">姓名（必填）<input type="text" id="fName" maxlength="30" autocomplete="name" value="' + esc(adm ? '' : S.name) + '"></label>' +
-      '<label class="f">手機號碼（選填）<input type="tel" id="fPhone" inputmode="tel" maxlength="14" autocomplete="tel" placeholder="0912345678" value="' + esc(adm ? '' : (S.phone || '')) + '"></label>' +
+      '<label class="f">' + (adm ? '客人姓名（必填，日曆會顯示這個名字）' : '姓名（必填）') + '<input type="text" id="fName" maxlength="30" autocomplete="' + (adm ? 'off' : 'name') + '" value="' + esc(adm ? '' : S.name) + '"></label>' +
+      '<label class="f">手機號碼（選填）<input type="tel" id="fPhone" inputmode="tel" maxlength="14" autocomplete="' + (adm ? 'off' : 'tel') + '" placeholder="0912345678" value="' + esc(adm ? '' : (S.phone || '')) + '"></label>' +
       '<label class="f">備註（選填）<textarea id="fNote" maxlength="200" placeholder="例：延甲、指甲狀況、特殊需求"></textarea></label>' +
       (adm ? '' : '<p class="hint">想讓我們先看參考圖，預約後直接傳到聊天室就可以。</p><label class="agree"><input type="checkbox" id="fAgree"><span>' + esc(S.cfg.privacy) + '</span></label>') +
       '</section>';
@@ -336,7 +336,9 @@ function removalOnlyName() {
   return n;
 }
 function drawSvc() {
-  $('svc').innerHTML = S.cfg.catalog.main.map(function (g) {
+  $('svc').innerHTML = '<div class="grp">手還是腳（必選）</div><div class="slots" style="grid-template-columns:1fr 1fr">' + [['hand', '手部'], ['foot', '腳部']].map(function (p) {
+    return '<button class="slot' + (S.sel.part === p[0] ? ' on' : '') + '" style="min-height:48px" data-act="part" data-id="' + p[0] + '"><b>' + p[1] + '</b></button>';
+  }).join('') + '</div>' + S.cfg.catalog.main.map(function (g) {
     return '<div class="grp">' + esc(g.group) + '</div>' + g.items.map(function (it) {
       return '<button class="opt' + (S.sel.main === it.id ? ' on' : '') + '" data-act="main" data-id="' + it.id + '"><span class="n">' + esc(it.name) + '</span><span class="p">' + price(it.min, it.max) + '</span></button>';
     }).join('');
@@ -386,6 +388,7 @@ function submit() {
   var need = function (msg, el) { toast(msg); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   if (!S.date || !S.slotId) return need('請選擇日期與時段', $('cal'));
   if (S.mode === 'reschedule') return run('reschedule', { id: S.res.id, date: S.date, slotId: S.slotId }, 'reschedule');
+  if (!S.sel.part) return need('請選擇手部或腳部', $('secSvc'));
   if (!S.sel.main && !S.sel.noMain) return need('請選擇服務項目', $('secSvc'));
   if (S.sel.noMain && REMOVAL_ONLY.indexOf(S.sel.removal) < 0) return need('只卸甲時請選「' + removalOnlyName() + '」', $('add'));
   var name = $('fName').value.trim(), phone = $('fPhone').value.replace(/[^\d]/g, '');
@@ -404,7 +407,7 @@ function run(action, data, kind) {
   api(action, data).then(function (r) {
     S.busy = false; S.last = { booking: r.booking, kind: kind, share: r.share || '' };
     if (r.bookings) S.bookings = r.bookings;
-    S.mode = 'new'; S.date = S.slotId = null; S.customTime = ''; S.customEnd = ''; S.sel = { main: null, noMain: false, patch: 0, extend: 0, removal: 'none' };
+    S.mode = 'new'; S.date = S.slotId = null; S.customTime = ''; S.customEnd = ''; S.sel = { part: null, main: null, noMain: false, patch: 0, extend: 0, removal: 'none' };
     try { go('done'); } catch (e) {}
     var after; try { after = kind === 'admin' ? Promise.resolve() : notifyChat(r.booking, kind); } catch (e) { after = Promise.resolve(); }
     var t0 = Date.now(), auto = kind !== 'admin' && !DEMO && liff.isInClient();
@@ -695,6 +698,7 @@ document.addEventListener('click', function (ev) {
   else if (a === 'mon') { var y = +S.month.substr(0, 4), m = +S.month.substr(5, 2) + +el.dataset.d; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } S.month = y + '-' + pad(m); drawCal(); }
   else if (a === 'date') { S.date = el.dataset.d; S.slotId = null; var av = S.days[S.date].slots.filter(function (s) { return s.available; }); if (av.length === 1) S.slotId = av[0].id; drawCal(); drawSlots(); drawBar(); }
   else if (a === 'slot') { S.slotId = id; drawSlots(); drawBar(); }
+  else if (a === 'part') { S.sel.part = id; drawSvc(); }
   else if (a === 'main') { S.sel.main = id; S.sel.noMain = false; drawSvc(); drawAdd(); drawBar(); }
   else if (a === 'mainNone') { S.sel.noMain = true; S.sel.main = null; S.sel.patch = 0; S.sel.extend = 0; if (REMOVAL_ONLY.indexOf(S.sel.removal) < 0) S.sel.removal = REMOVAL_ONLY[0]; drawSvc(); drawAdd(); drawBar(); }
   else if (a === 'fin') { if (S.sel.noMain) return toast('只卸甲時不能加購甲片或延甲'); S.sel[id] = Math.max(0, Math.min(10, S.sel[id] + +el.dataset.d)); drawAdd(); drawBar(); }
@@ -795,7 +799,7 @@ function demoApi(action, d) {
     c.perFinger.forEach(function (p) { if (d.sel[p.id]) { ex += d.sel[p.id] * p.price; add.push(p.name + '×' + d.sel[p.id] + '指'); } });
     c.removal.forEach(function (r) { if (r.id === d.sel.removal && r.price) { ex += r.price; add.push(r.name); } });
     return { id: 'LL' + d.date.substr(5, 2) + d.date.substr(8, 2) + '-DEM', date: d.date, dateLabel: dlabel(d.date), slotId: d.slotId, slot: d.slotId === 'CUSTOM' ? d.customTime + '-' + d.customEnd : cfg.slots.filter(function (s) { return s.id === d.slotId; })[0].label, pending: d.slotId === 'CUSTOM' && !d.admin,
-      main: m.name, addons: add.join('、'), price: m.min + ex, priceMax: m.max + ex, priceText: price(m.min + ex, m.max + ex), status: '已預約' };
+      main: (d.sel.part === 'foot' ? '腳部・' : '手部・') + m.name, addons: add.join('、'), price: m.min + ex, priceMax: m.max + ex, priceText: price(m.min + ex, m.max + ex), status: '已預約' };
   };
   var locks = function () { return { holidays: demo.locks.holidays, locks: demo.locks.locks }; };
   var r = { ok: true };
