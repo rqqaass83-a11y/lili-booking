@@ -54,6 +54,14 @@ main{padding:16px 0 132px}
 .d.open em::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--pri)}
 .d.sel{background:var(--pri);border-color:var(--pri);color:#fff}
 .d.sel em::before{background:#fff}
+.d .cnt{font-size:11px;font-weight:400}
+button.wd{width:100%;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--faint);min-height:32px}
+.d.closed[data-act]{border:1px solid transparent}
+.d.closed.sel{color:#fff;background:var(--pri)}
+.day-info{font-size:14px;margin:4px 0 0}
+details.more{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 16px;margin-bottom:14px}
+details.more summary{padding:16px 0;font:500 16px/1.4 var(--serif);cursor:pointer}
+details.more .sec{border:0;padding:0 0 16px;margin:0}
 .d.today::after{content:'今';position:absolute;top:2px;right:4px;font-size:10px;font-weight:400;opacity:.7}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mut);margin-top:10px}
 .legend span{display:inline-flex;align-items:center;gap:5px}
@@ -469,7 +477,7 @@ function doCancel(id) {
 // ───────── 店長 ─────────
 function renderAdmin() {
   $('app').innerHTML = '<section class="sec"><h2>店長功能</h2>' +
-    '<button class="btn block" data-act="adminBook">手動新增預約</button><button class="btn ghost block" data-act="tab" data-v="month">每月預約報表</button><button class="btn ghost block" data-act="tab" data-v="lock">公休／鎖時段／開放週末</button>' +
+    '<button class="btn block" data-act="adminBook">手動新增預約</button><button class="btn ghost block" data-act="tab" data-v="month">每月預約報表</button><button class="btn ghost block" data-act="tab" data-v="lock">營業日與公休設定</button>' +
     '<p class="hint">在聊天室輸入「今日預約」「本週看板」「本月預約」「卸甲回訪名單」「營收報表」可查看資料；輸入「取消 訂單編號」可代客取消。</p></section>';
 }
 function renderMonth() {
@@ -492,17 +500,73 @@ function drawMonth(m) {
   });
   $('rep').innerHTML = h + '<p class="hint">金額為預約時的預估，實收以現場為準。</p>';
 }
-function drawOpen(l) {
-  $('openList').innerHTML = l && l.length ? l.map(function (o) { return '<div class="li"><span>' + esc(o.dateLabel) + '　開放中</span><button class="btn ghost sm" data-act="openOff" data-d="' + o.date + '">改回公休</button></div>'; }).join('') : '<p class="hint" style="margin:0">目前沒有特別開放的週末。</p>';
+function loadOwnerMonth() {
+  var ym = S.ow.ym;
+  api('ownerMonth', { ym: ym }).then(function (r) { if (S.view === 'lock' && S.ow.ym === ym) setOwnerMonth(r.month); })
+    .catch(function (e) { if ($('oCal')) $('oCal').textContent = e.message; });
 }
-function openCall(data) {
-  api('openDays', data).then(function (r) { drawOpen(r.openDays); setDays(r.days); if (r.message) modal('<p style="white-space:pre-line;text-align:left">' + esc(r.message) + '</p><button class="btn block" data-act="closeModal">知道了</button>'); }).catch(function (e) { if (data.dates) toast(e.message); else if ($('openList')) $('openList').textContent = e.message; });
+function setOwnerMonth(m) { S.ow.days = {}; m.days.forEach(function (d) { S.ow.days[d.date] = d; }); drawOwnerCal(); }
+function drawOwnerCal() {
+  var o = S.ow, y = +o.ym.substr(0, 4), m = +o.ym.substr(5), today = S.cfg.today;
+  var h = '<div class="cal-head"><button data-act="oMon" data-d="-1" aria-label="上個月"' + (o.ym <= today.substr(0, 7) ? ' disabled' : '') + '>‹</button><b>' + y + ' 年 ' + m + ' 月</b><button data-act="oMon" data-d="1" aria-label="下個月">›</button></div><div class="grid">';
+  '一二三四五六日'.split('').forEach(function (w, i) { h += '<button class="wd" data-act="oCol" data-w="' + (i + 1) % 7 + '" aria-label="選取所有星期' + w + '">' + w + '</button>'; });
+  var off = (new Date(y, m - 1, 1).getDay() + 6) % 7, n = new Date(y, m, 0).getDate();
+  for (var i = 0; i < off; i++) h += '<div></div>';
+  for (var d = 1; d <= n; d++) {
+    var ds = ymd(y, m, d), x = o.days[ds] || { status: 'past', slots: [], bookings: [] }, sel = o.sel.indexOf(ds) >= 0;
+    var part = x.status === 'open' && x.slots.some(function (s) { return s.state === 'locked' || s.state === 'cal'; });
+    var cnt = x.bookings.length ? '<span class="cnt">' + x.bookings.length + '位</span>' : part ? '<span class="cnt">部分</span>' : '';
+    var cls = 'd ' + x.status + (sel ? ' sel' : '') + (ds === today ? ' today' : '');
+    if (x.status === 'past') h += '<div class="' + cls + '">' + d + '<em></em></div>';
+    else h += '<button class="' + cls + '" data-act="oDay" data-d="' + ds + '" aria-pressed="' + sel + '" aria-label="' + dlabel(ds) + (x.status === 'closed' ? ' 公休' : ' 營業') + (x.bookings.length ? ' ' + x.bookings.length + ' 位預約' : '') + '">' + d + '<em>' + (x.status === 'closed' ? '休' : '') + cnt + '</em></button>';
+  }
+  $('oCal').innerHTML = h + '</div><div class="legend"><span><b style="border:1px solid var(--line);background:#fff;color:var(--pri)">●</b>營業</span>' +
+    '<span><b style="background:repeating-linear-gradient(135deg,#EDE5DF 0 3px,#FBF9F7 3px 6px);color:#8f837c">休</b>公休</span><span>部分＝只開幾場</span></div>';
+  drawOwnerPanel();
+}
+function drawOwnerPanel() {
+  var o = S.ow, el = $('oPanel');
+  if (!o.sel.length) { el.innerHTML = ''; return; }
+  var one = o.sel.length === 1 ? o.days[o.sel[0]] : null;
+  if (!o.slots) o.slots = S.cfg.slots.map(function (s) { return s.id; }).filter(function (id) {
+    return !one || one.status !== 'open' || !one.slots.some(function (s) { return s.id === id && s.state === 'locked'; });
+  });
+  var allOpen = o.sel.every(function (d) { return o.days[d] && o.days[d].status === 'open'; });
+  var h = '<div class="grp" style="margin-top:18px">已選 ' + o.sel.length + ' 天</div><p class="day-info"><b>' + o.sel.map(function (d) { return esc(dlabel(d)); }).join('、') + '</b></p>';
+  if (one) {
+    h += '<p class="day-info">目前：' + (one.status === 'open' ? '營業' : (one.why === '公休' ? '公休' : '公休（' + esc(one.why) + '）')) + '</p>';
+    one.bookings.forEach(function (b) { h += '<p class="day-info">' + esc(b.slot + '　' + b.name) + (b.pending ? '（待確認）' : '') + '</p>'; });
+    if (one.slots.some(function (s) { return s.state === 'cal'; })) h += '<p class="hint">Google 日曆上有行程的時段會維持關閉。</p>';
+  }
+  h += '<div class="grp">要開放的時段</div><div class="slots" style="margin-top:0">' + S.cfg.slots.map(function (s) {
+    var t = s.label.split('-'), on = o.slots.indexOf(s.id) >= 0;
+    return '<button class="slot' + (on ? ' on' : '') + '" data-act="oSlot" data-id="' + s.id + '" aria-pressed="' + on + '"><b>' + t[0] + '</b><span>' + (on ? '至 ' + t[1] : '不開放') + '</span></button>';
+  }).join('') + '</div><button class="btn block" data-act="oOpen"' + (o.busy ? ' disabled' : '') + '>' + (allOpen ? '更新開放時段' : '開放營業') + '</button>' +
+    '<button class="btn ghost block" data-act="oClose"' + (o.busy ? ' disabled' : '') + '>設為公休</button><button class="btn ghost block" data-act="oClear">取消選取</button>';
+  el.innerHTML = h;
+}
+function ownerSet(open) {
+  var o = S.ow, ym = o.ym;
+  if (o.busy) return;
+  if (open && !o.slots.length) return toast('請至少選一個要開放的時段');
+  o.busy = true; drawOwnerPanel();
+  api('setDays', { dates: o.sel, open: open, slotIds: open ? o.slots : null, ym: ym }).then(function (r) {
+    o.busy = false; setDays(r.days);
+    if (S.view !== 'lock' || S.ow !== o) return;
+    o.sel = []; o.slots = null;
+    if (o.ym === ym) setOwnerMonth(r.month); else drawOwnerPanel();
+    modal('<p style="white-space:pre-line;text-align:left">' + esc(r.message) + '</p><button class="btn block" data-act="closeModal">知道了</button>');
+    api('locks', {}).then(function (x) { if ($('lockList')) drawLocks(x.locks); }).catch(function () {});
+  }).catch(function (e) { o.busy = false; if (S.ow === o && $('oPanel')) drawOwnerPanel(); toast(e.message); });
 }
 function nextDay_(s) { var p = s.split('-'); var d = new Date(+p[0], p[1] - 1, +p[2] + 1); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
 
 function renderLock() {
   if (!S.lockDates) S.lockDates = [];
-  $('app').innerHTML = '<section class="sec"><h2>新增公休／鎖時段</h2>' +
+  S.ow = { ym: S.ow ? S.ow.ym : S.cfg.today.substr(0, 7), days: null, sel: [], slots: null };
+  $('app').innerHTML = '<section class="sec"><h2>營業日與公休設定</h2><p class="hint" style="margin:0 0 10px">點選日期（可以選好幾天），再按下面的「開放營業」或「設為公休」。點上方的星期，可以一次選整排。</p>' +
+    '<div id="oCal"><div class="spin"></div></div><div id="oPanel"></div></section>' +
+    '<details class="more"><summary>一次設定一長段公休</summary><section class="sec">' +
     '<label class="f">起始日期<input type="date" id="lDate" min="' + S.cfg.today + '"></label>' +
     '<label class="f">結束日期（留空＝只設定起始日那天）<input type="date" id="lDate2" min="' + S.cfg.today + '"></label>' +
     '<button class="btn ghost block" data-act="addDates">加入這段日期</button>' +
@@ -512,10 +576,9 @@ function renderLock() {
     S.cfg.slots.map(function (s) { return '<label class="f"><input type="checkbox" class="lS" value="' + s.id + '"> 只鎖 ' + s.label + '</label>'; }).join('') +
     '<label class="f">備註（選填，只有自己看得到）<input type="text" id="lNote" maxlength="50"></label>' +
     '<button class="btn block" data-act="addLock">送出</button>' +
-    '<p class="hint">可以分幾次加入不連續的日期，最後一起送出。已經有客人預約的日期會自動跳過並列給你看。也可以直接在 Google 日曆新增私人行程，時間重疊的場次會自動關閉。</p></section>' +
-    '<section class="sec"><h2>開放週末</h2><p class="hint" style="margin-top:0">週六、週日預設公休。選一天開放後，客人就能預約當天三個場次。</p><label class="f">日期<input type="date" id="oDate" min="' + S.cfg.today + '"></label><button class="btn block" data-act="openOn">開放這一天</button><div id="openList" style="margin-top:12px"><div class="spin"></div></div></section>' +
-    '<section class="sec"><h2>已設定</h2><div id="lockList"><div class="spin"></div></div></section>';
-  drawPicked(); openCall({});
+    '<p class="hint">可以分幾次加入不連續的日期，最後一起送出。已經有客人預約的日期會自動跳過並列給你看。也可以直接在 Google 日曆新增私人行程，時間重疊的場次會自動關閉。</p></section></details>' +
+    '<details class="more"><summary>已設定的公休與鎖定時段</summary><section class="sec"><div id="lockList"><div class="spin"></div></div></section></details>';
+  drawPicked(); loadOwnerMonth();
   api('locks', {}).then(function (r) { drawLocks(r.locks); }).catch(function (e) { $('lockList').textContent = e.message; });
 }
 function drawPicked() {
@@ -538,7 +601,7 @@ function drawLocks(l) {
 }
 function lockCall(action, data) {
   api(action, data).then(function (r) {
-    drawLocks(r.locks); setDays(r.days);
+    drawLocks(r.locks); setDays(r.days); if (S.ow) loadOwnerMonth();
     if (action === 'addLocks') {
       S.lockDates = []; drawPicked();
       var sk = r.skipped || [];
@@ -597,8 +660,17 @@ document.addEventListener('click', function (ev) {
   else if (a === 'getShare') api('share', { id: id }).then(function (r) { modal(shareBox(r.share) + '<button class="btn ghost block" data-act="closeModal">關閉</button>'); }).catch(function (e) { toast(e.message); });
   else if (a === 'copyShare') copyShare();
   else if (a === 'lineShare') { var su = 'https://line.me/R/share?text=' + encodeURIComponent(S.share); if (!DEMO && window.liff && liff.openWindow) liff.openWindow({ url: su, external: false }); else location.href = su; }
-  else if (a === 'openOn') { if (!$('oDate').value) return toast('請選擇日期'); openCall({ dates: [$('oDate').value], open: true }); }
-  else if (a === 'openOff') openCall({ dates: [el.dataset.d], open: false });
+  else if (a === 'oMon') { var oy = +S.ow.ym.substr(0, 4), om = +S.ow.ym.substr(5) + +el.dataset.d; if (om < 1) { om = 12; oy--; } if (om > 12) { om = 1; oy++; } S.ow.ym = oy + '-' + pad(om); S.ow.sel = []; S.ow.slots = null; $('oPanel').innerHTML = ''; $('oCal').innerHTML = '<div class="spin"></div>'; loadOwnerMonth(); }
+  else if (a === 'oDay') { var od = el.dataset.d, ox = S.ow.sel.indexOf(od); if (ox >= 0) S.ow.sel.splice(ox, 1); else S.ow.sel.push(od); S.ow.sel.sort(); S.ow.slots = null; drawOwnerCal(); }
+  else if (a === 'oCol') {
+    var col = Object.keys(S.ow.days).filter(function (d) { var p = d.split('-'); return S.ow.days[d].status !== 'past' && new Date(+p[0], p[1] - 1, +p[2]).getDay() === +el.dataset.w; });
+    var all = col.length && col.every(function (d) { return S.ow.sel.indexOf(d) >= 0; });
+    S.ow.sel = S.ow.sel.filter(function (d) { return col.indexOf(d) < 0; }).concat(all ? [] : col).sort(); S.ow.slots = null; drawOwnerCal();
+  }
+  else if (a === 'oSlot') { var os = S.ow.slots.indexOf(id); if (os >= 0) S.ow.slots.splice(os, 1); else S.ow.slots.push(id); drawOwnerPanel(); }
+  else if (a === 'oClear') { S.ow.sel = []; S.ow.slots = null; drawOwnerCal(); }
+  else if (a === 'oOpen') ownerSet(true);
+  else if (a === 'oClose') ownerSet(false);
   else if (a === 'rmLock') lockCall('removeLock', { date: el.dataset.d, slotId: id });
 });
 
